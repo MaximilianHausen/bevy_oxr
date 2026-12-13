@@ -121,7 +121,7 @@ pub fn calculate_projection(near_z: f32, fov: Fov) -> Mat4 {
     //  symmetric perspective for debugging
     // let x_fov = (self.fov.angle_left.abs() + self.fov.angle_right.abs());
     // let y_fov = (self.fov.angle_up.abs() + self.fov.angle_down.abs());
-    // return Mat4::perspective_infinite_reverse_rh(y_fov, x_fov / y_fov, self.near);
+    // return bevy_math::proj::perspective_infinite_reverse(y_fov, x_fov / y_fov, self.near);
 
     let far_z = -1.; //   use infinite proj
     // let far_z = self.far;
@@ -234,7 +234,7 @@ mod tests {
         let near = 0.1;
 
         let matrix = super::calculate_projection(near, fov);
-        let control = Mat4::perspective_infinite_reverse_rh(2. * half_fov_y, aspect, near);
+        let control = bevy_math::proj::perspective_infinite_reverse(2. * half_fov_y, aspect, near);
 
         assert_eq!(matrix, control);
     }
@@ -273,7 +273,7 @@ mod tests {
         let projection = XrProjection {
             near: control_proj.near,
             // Invert far and near plane to create reverse-Z far-plane perspective matrix.
-            projection_matrix: Mat4::perspective_rh(
+            projection_matrix: bevy_math::proj::perspective(
                 control_proj.fov,
                 control_proj.aspect_ratio,
                 control_proj.far,
@@ -319,9 +319,13 @@ mod tests {
     fn webxr_eyes_preserve_asymmetry_and_reverse_depth() {
         let near = 0.05;
         for offset in [-0.12, 0.12] {
-            let mut gl = Mat4::perspective_rh_gl(1.2, 1.3, near, 100.0);
-            gl.z_axis.x = offset;
-            gl.z_axis.y = 0.04;
+            // OpenGL perspective with near = 0.05, far = 100 and asymmetric eyes.
+            let gl = Mat4::from_cols_array_2d(&[
+                [1.1, 0., 0., 0.],
+                [0., 1.4, 0., 0.],
+                [offset, 0.04, -100.05 / 99.95, -1.],
+                [0., 0., -10. / 99.95, 0.],
+            ]);
             let eye = XrProjection::from_webxr(gl, near);
             let m = eye.get_clip_from_view();
             assert_eq!(m.x_axis, gl.x_axis);
@@ -340,7 +344,7 @@ mod tests {
     fn finite_reverse_depth_culls_at_far_plane() {
         let projection = XrProjection {
             near: 0.1,
-            projection_matrix: Mat4::perspective_rh(1., 1., 100., 0.1),
+            projection_matrix: bevy_math::proj::perspective(1., 1., 100., 0.1),
         };
         assert!((projection.far() - 100.).abs() < TOLERANCE);
     }
