@@ -521,7 +521,7 @@ pub fn create_xr_session(world: &mut World) {
         )) => {
             world.insert_resource(session.clone());
             world.insert_resource(frame_waiter);
-            world.insert_resource(images);
+            world.insert_resource(images.clone());
             world.insert_resource(graphics_info);
             world.insert_resource(OxrRenderResources {
                 session,

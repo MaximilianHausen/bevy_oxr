@@ -48,6 +48,7 @@ unsafe impl GraphicsExt for openxr::Vulkan {
 
     unsafe fn to_wgpu_img(
         color_image: Self::SwapchainImage,
+        on_release: wgpu_hal::DropCallback,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         resolution: UVec2,
@@ -74,11 +75,13 @@ unsafe impl GraphicsExt for openxr::Vulkan {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: TextureUses::COLOR_TARGET | TextureUses::COPY_DST,
+                    usage: TextureUses::COLOR_TARGET,
                     memory_flags: wgpu_hal::MemoryFlags::empty(),
                     view_formats: vec![],
                 },
-                None,
+                // External covers the allocation only. Without this callback
+                // HAL also destroys the compositor-owned VkImage on drop.
+                Some(on_release),
                 wgpu_hal::vulkan::TextureMemory::External,
             )
         };
@@ -96,7 +99,7 @@ unsafe impl GraphicsExt for openxr::Vulkan {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 },
                 TextureUses::UNINITIALIZED

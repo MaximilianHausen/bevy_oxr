@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex};
+
 use bevy_derive::{Deref, DerefMut};
 use bevy_ecs::resource::Resource;
 use bevy_log::error;
@@ -234,14 +236,16 @@ pub struct OxrFrameWaiter(pub openxr::FrameWaiter);
 pub struct OxrSwapchain(pub GraphicsWrap<Self>);
 
 impl GraphicsType for OxrSwapchain {
-    type Inner<G: GraphicsExt> = openxr::Swapchain<G>;
+    // HAL may defer destruction past the render world's last frame.
+    // Keep the owner alive without sharing mutable frame state with HAL.
+    type Inner<G: GraphicsExt> = Arc<Mutex<openxr::Swapchain<G>>>;
 }
 
 impl OxrSwapchain {
     /// Creates a new [`OxrSwapchain`] from an [`openxr::Swapchain`].
     /// In the majority of cases, you should use [`create_swapchain`](OxrSession::create_swapchain) instead.
     pub fn from_inner<G: GraphicsExt>(swapchain: openxr::Swapchain<G>) -> Self {
-        Self(G::wrap(swapchain))
+        Self(G::wrap(Arc::new(Mutex::new(swapchain))))
     }
 
     /// Determine the index of the next image to render to in the swapchain image array.
@@ -250,7 +254,7 @@ impl OxrSwapchain {
     pub fn acquire_image(&mut self) -> OxrResult<u32> {
         graphics_match!(
             &mut self.0;
-            swap => Ok(swap.acquire_image()?)
+            swap => Ok(swap.lock().unwrap().acquire_image()?)
         )
     }
 
@@ -260,7 +264,7 @@ impl OxrSwapchain {
     pub fn wait_image(&mut self, timeout: openxr::Duration) -> OxrResult<()> {
         graphics_match!(
             &mut self.0;
-            swap => Ok(swap.wait_image(timeout)?)
+            swap => Ok(swap.lock().unwrap().wait_image(timeout)?)
         )
     }
 
@@ -270,7 +274,7 @@ impl OxrSwapchain {
     pub fn release_image(&mut self) -> OxrResult<()> {
         graphics_match!(
             &mut self.0;
-            swap => Ok(swap.release_image()?)
+            swap => Ok(swap.lock().unwrap().release_image()?)
         )
     }
 
@@ -287,21 +291,31 @@ impl OxrSwapchain {
             &self.0;
             swap => {
                 let mut images = vec![];
-                for image in swap.enumerate_images()? {
+                let handles = swap.lock().unwrap().enumerate_images()?;
+                for image in handles {
+                    let owner = Arc::clone(swap);
+                    // The callback holds the swapchain (and its session) until
+                    // the last use of each imported image, even after extraction.
                     unsafe {
-                        images.push(Api::to_wgpu_img(image, device, format, resolution)?);
+                        images.push(Api::to_wgpu_img(
+                            image,
+                            Box::new(move || drop(owner)),
+                            device,
+                            format,
+                            resolution,
+                        )?);
                     }
                 }
-                Ok(OxrSwapchainImages(images.leak()))
+                Ok(OxrSwapchainImages(images.into()))
             }
         )
     }
 }
 
 /// Stores the generated swapchain images.
-#[derive(Debug, Deref, Resource, Clone, Copy, ExtractResource)]
+#[derive(Debug, Deref, Resource, Clone, ExtractResource)]
 #[extract_app(RenderApp)]
-pub struct OxrSwapchainImages(pub &'static [wgpu::Texture]);
+pub struct OxrSwapchainImages(pub Arc<[wgpu::Texture]>);
 
 /// Stores the latest generated [OxrViews]
 #[derive(Clone, Resource, ExtractResource, Deref, DerefMut, Default)]
