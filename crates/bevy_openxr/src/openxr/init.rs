@@ -536,7 +536,13 @@ pub fn create_xr_session(world: &mut World) {
             });
             world.insert_resource(blend_modes);
         }
-        Err(e) => error!("Failed to initialize XrSession: {e}"),
+        Err(e) => {
+            error!("Failed to initialize XrSession: {e}");
+            world.insert_non_send(chain);
+            // Creation systems require the session and swapchain resources.
+            // Leave the backend available for an explicit retry.
+            return;
+        }
     }
     world.insert_non_send(chain);
     world.run_schedule(XrSessionCreated);
