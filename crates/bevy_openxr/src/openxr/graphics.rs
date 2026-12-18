@@ -28,9 +28,12 @@ pub unsafe trait GraphicsExt: openxr::Graphics {
     ///
     /// # Safety
     ///
-    /// The `image` argument must be a valid handle.
+    /// The image must match the device, format, extent, layer count and usage.
+    /// Its owner must keep the underlying object alive until the HAL calls
+    /// `on_release` after the last GPU use. The runtime owns the image.
     unsafe fn to_wgpu_img(
         image: Self::SwapchainImage,
+        on_release: wgpu_hal::DropCallback,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         resolution: UVec2,
